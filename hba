@@ -1,0 +1,225 @@
+-- ZenoneTop | Save & Teleport Script
+-- Game: Steal a Brainrot | All Gears Mode
+-- Tecla F: Salvar local / Teleportar
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local savedPosition = nil
+local isTeleporting = false
+local debounce = false
+
+-- ==================== GUI ====================
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ZenoneTopGui_" .. tostring(math.random(100000, 999999))
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+-- Proteção contra detecção: tenta colocar em CoreGui
+local success = pcall(function()
+    ScreenGui.Parent = game:GetService("CoreGui")
+end)
+if not success then
+    ScreenGui.Parent = LocalPlayer.PlayerGui
+end
+
+-- Frame principal
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "Main"
+MainFrame.Size = UDim2.new(0, 220, 0, 110)
+MainFrame.Position = UDim2.new(0, 12, 0, 12)
+MainFrame.BackgroundColor3 = Color3.fromRGB(28, 26, 34)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 10)
+Corner.Parent = MainFrame
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(80, 60, 110)
+Stroke.Thickness = 1.5
+Stroke.Parent = MainFrame
+
+-- Barra de título
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, 30)
+TitleBar.BackgroundColor3 = Color3.fromRGB(18, 16, 24)
+TitleBar.BorderSizePixel = 0
+TitleBar.Parent = MainFrame
+
+local TitleCorner = Instance.new("UICorner")
+TitleCorner.CornerRadius = UDim.new(0, 10)
+TitleCorner.Parent = TitleBar
+
+-- Cobre cantos inferiores do título
+local TitleFix = Instance.new("Frame")
+TitleFix.Size = UDim2.new(1, 0, 0, 10)
+TitleFix.Position = UDim2.new(0, 0, 1, -10)
+TitleFix.BackgroundColor3 = Color3.fromRGB(18, 16, 24)
+TitleFix.BorderSizePixel = 0
+TitleFix.Parent = TitleBar
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -10, 1, 0)
+TitleLabel.Position = UDim2.new(0, 10, 0, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "❋ ZenoneTop ❋"
+TitleLabel.TextColor3 = Color3.fromRGB(220, 200, 255)
+TitleLabel.TextSize = 13
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = TitleBar
+
+-- Botão fechar
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 20, 0, 20)
+CloseBtn.Position = UDim2.new(1, -24, 0, 5)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 70)
+CloseBtn.Text = "✕"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.TextSize = 11
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.BorderSizePixel = 0
+CloseBtn.Parent = TitleBar
+
+local CloseCorner = Instance.new("UICorner")
+CloseCorner.CornerRadius = UDim.new(1, 0)
+CloseCorner.Parent = CloseBtn
+
+CloseBtn.MouseButton1Click:Connect(function()
+    ScreenGui:Destroy()
+end)
+
+-- Label de status
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Size = UDim2.new(1, -20, 0, 36)
+StatusLabel.Position = UDim2.new(0, 10, 0, 38)
+StatusLabel.BackgroundColor3 = Color3.fromRGB(38, 34, 50)
+StatusLabel.TextColor3 = Color3.fromRGB(180, 170, 210)
+StatusLabel.Text = "📍 Nenhum local salvo"
+StatusLabel.TextSize = 12
+StatusLabel.Font = Enum.Font.Gotham
+StatusLabel.TextWrapped = true
+StatusLabel.BorderSizePixel = 0
+StatusLabel.Parent = MainFrame
+
+local StatusCorner = Instance.new("UICorner")
+StatusCorner.CornerRadius = UDim.new(0, 7)
+StatusCorner.Parent = StatusLabel
+
+-- Dica de tecla
+local HintLabel = Instance.new("TextLabel")
+HintLabel.Size = UDim2.new(1, -20, 0, 22)
+HintLabel.Position = UDim2.new(0, 10, 0, 80)
+HintLabel.BackgroundTransparency = 1
+HintLabel.Text = "[ F ] Salvar   [ F ] Teleportar"
+HintLabel.TextColor3 = Color3.fromRGB(120, 110, 150)
+HintLabel.TextSize = 10
+HintLabel.Font = Enum.Font.Gotham
+HintLabel.Parent = MainFrame
+
+-- ==================== FUNÇÕES ====================
+
+local function setStatus(text, color)
+    StatusLabel.Text = text
+    StatusLabel.TextColor3 = color or Color3.fromRGB(180, 170, 210)
+    -- Pisca suavemente para feedback visual
+    local tween = TweenService:Create(StatusLabel, TweenInfo.new(0.15), {
+        BackgroundColor3 = Color3.fromRGB(60, 50, 90)
+    })
+    tween:Play()
+    tween.Completed:Connect(function()
+        TweenService:Create(StatusLabel, TweenInfo.new(0.3), {
+            BackgroundColor3 = Color3.fromRGB(38, 34, 50)
+        }):Play()
+    end)
+end
+
+-- Teleporte suave e anti-rollback
+local function safeTeleport(targetCFrame)
+    if isTeleporting then return end
+    isTeleporting = true
+
+    local character = LocalPlayer.Character
+    if not character then isTeleporting = false return end
+    local hrp = character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    if not hrp or not humanoid then isTeleporting = false return end
+
+    -- Pausa física brevemente para evitar rollback
+    humanoid.WalkSpeed = 0
+    humanoid.JumpPower = 0
+
+    -- Espera 1 frame para o servidor não detectar movimento brusco
+    RunService.Heartbeat:Wait()
+
+    -- Move em pequenos passos para evitar detecção de teletransporte brusco
+    local origin = hrp.CFrame
+    local steps = 3
+    for i = 1, steps do
+        local alpha = i / steps
+        hrp.CFrame = origin:Lerp(targetCFrame, alpha)
+        RunService.Heartbeat:Wait()
+    end
+
+    -- Garante posição final
+    hrp.CFrame = targetCFrame
+
+    task.wait(0.1)
+    humanoid.WalkSpeed = 16
+    humanoid.JumpPower = 50
+    isTeleporting = false
+end
+
+-- ==================== INPUT ====================
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode ~= Enum.KeyCode.F then return end
+    if debounce then return end
+    debounce = true
+
+    local character = LocalPlayer.Character
+    local hrp = character and character:FindFirstChild("HumanoidRootPart")
+
+    if not hrp then
+        setStatus("❌ Personagem não encontrado", Color3.fromRGB(255, 100, 100))
+        debounce = false
+        return
+    end
+
+    if savedPosition == nil then
+        -- PRIMEIRO APERTO: salva o local
+        savedPosition = hrp.CFrame
+        local pos = savedPosition.Position
+        setStatus(
+            string.format("✅ Local salvo!\n%.1f, %.1f, %.1f", pos.X, pos.Y, pos.Z),
+            Color3.fromRGB(100, 220, 140)
+        )
+    else
+        -- SEGUNDO APERTO: teleporta
+        setStatus("⚡ Teleportando...", Color3.fromRGB(255, 210, 80))
+        safeTeleport(savedPosition)
+        setStatus(
+            string.format("✅ Teleportado!\n%.1f, %.1f, %.1f",
+                savedPosition.Position.X,
+                savedPosition.Position.Y,
+                savedPosition.Position.Z),
+            Color3.fromRGB(100, 200, 255)
+        )
+        -- Reseta para próximo ciclo
+        savedPosition = nil
+    end
+
+    task.wait(0.4)
+    debounce = false
+end)
+
+print("[ZenoneTop] Script carregado. Aperte F para salvar, F novamente para teleportar.")
